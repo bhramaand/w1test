@@ -1,0 +1,46 @@
+services:
+
+  # ── Backend (FastAPI + Playwright + HF Video pipeline) ─────────────────────
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./backend/.env
+    environment:
+      # Headless Chromium inside Docker (no display server available)
+      PLAYWRIGHT_HEADLESS: "true"
+      # Override profile/download dirs to hit the named volumes below
+      BROWSER_PROFILE_DIR: /data/browser_profile
+      DOWNLOADS_DIR: /data/downloads
+    volumes:
+      # Live-reload source files without rebuilding the image
+      - ./backend/main.py:/app/main.py
+      - ./backend/automation:/app/automation
+      # Persist the Chromium login session across restarts
+      - browser_profile:/data/browser_profile
+      # Persist generated videos (accessible via /api/automate/.../result)
+      - inn_downloads:/data/downloads
+    # Chromium needs extra shared memory to avoid tab crashes
+    shm_size: "1gb"
+    restart: unless-stopped
+
+  # ── Frontend (Vite dev server with API proxy) ───────────────────────────────
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:5173"
+    environment:
+      BACKEND_URL: http://backend:8000
+    depends_on:
+      - backend
+    volumes:
+      - ./frontend/src:/app/src
+    restart: unless-stopped
+
+# ── Named volumes ─────────────────────────────────────────────────────────────
+volumes:
+  browser_profile:
+    # First-time setup: run the login helper (see README)
+    # docker compose run --rm backend python automation/login_setup.py
+  inn_downloads:
